@@ -11,7 +11,7 @@ A [Cider](https://cider.sh) plugin that adds a **Compilations** page to the libr
 - Uses Cider's own album grid, so covers, hover play buttons, context menus and album pages work as on the Albums page.
 - Albums are labelled "Various Artists" instead of the first track's artist.
 - Fixes covers Apple gets wrong for these albums: when an album's cover is not on any of its tracks, the tracks' most common cover is used (or none, if the tracks have none).
-- Filter box, and sorting by title, year or date added, ascending or descending.
+- The same toolbar buttons as Cider's Albums page: view (Grid or List), sort (Name, Date Added, Release Date; Ascending or Descending), refresh and search.
 - Add or remove any album by hand: right-click an album → Plugins → "Compilations: add or remove this album".
 
 ## Install
@@ -25,7 +25,7 @@ From the Cider Marketplace (once listed), or manually:
 
 ## How the scan works
 
-The first time you open the page, the plugin reads every song in your library once to count the track artists per album. On a library of about 5,000 songs this takes 15 to 20 seconds. The result is cached and refreshed in the background when it is more than 12 hours old; **Rescan** forces it.
+The first time you open the page, the plugin reads every song in your library once to count the track artists per album. On a library of about 5,000 songs this takes 15 to 20 seconds. The result is cached and refreshed in the background when it is more than 12 hours old; the refresh button forces it.
 
 ## Limits
 

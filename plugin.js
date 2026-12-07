@@ -10,7 +10,7 @@ const PAGE_PATH = `/ugc/plugins/ce/${ELEMENT}`;
 const ALBUMS_PATH = '/am/library/albums';
 const CACHE_KEY = 'compilations:scan:v2'; // result of the last library scan
 const CACHE_MAX_AGE = 12 * 60 * 60 * 1000; // rescan in the background after 12 hours
-const DEFAULTS = { sort: 'title', sortDir: 'asc', include: [], exclude: [] };
+const DEFAULTS = { view: 'grid', sort: 'title', sortDir: 'asc', include: [], exclude: [] };
 
 // An album counts as a compilation when it has at least this many different track artists
 // and no single artist has more than this share of its tracks.
@@ -19,17 +19,29 @@ const MAX_TOP_SHARE = 0.5;
 
 const CSS = `
 compilations-page{display:block}
-.cp-toolbar{display:flex;align-items:center;gap:8px;padding:6px 20px 14px}
-.cp-title{font-size:22px;font-weight:700;margin:0;line-height:1.3;flex:1;min-width:0}
-.cp-sub{opacity:.6;font-size:12px;white-space:nowrap}
-.cp-toolbar input{width:180px;background:color-mix(in srgb,currentColor 9%,transparent);color:inherit;border:0;outline:0;
-  border-radius:6px;padding:5px 9px;font:inherit;font-size:13px}
-.cp-toolbar input:focus{box-shadow:0 0 0 2px color-mix(in srgb,var(--keyColor,#fa2d48) 60%,transparent)}
-.cp-btn{background:color-mix(in srgb,currentColor 9%,transparent);color:inherit;border:0;border-radius:6px;padding:5px 10px;
-  font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
-.cp-btn:hover{background:color-mix(in srgb,currentColor 17%,transparent)}
-.cp-btn:disabled{opacity:.5;cursor:default}
-.cp-msg{padding:40px 20px;opacity:.6;text-align:center;font-size:13px;line-height:1.6}
+.cp-toolbar{display:flex;align-items:center;padding:6.4px 9.6px;
+  background:linear-gradient(to top,color-mix(in srgb,var(--keyColor,#fa2d48) 10%,transparent),color-mix(in srgb,var(--keyColor,#fa2d48) 3%,transparent));
+  border-bottom:.8px solid color-mix(in srgb,var(--keyColor,#fa2d48) 37%,transparent)}
+.cp-titlebox{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px;background:none!important;border:0!important;padding:0!important}
+.cp-title{font-size:17px;font-weight:700;line-height:22px;margin:0;padding-left:8px;white-space:nowrap}
+.cp-sub{opacity:.55;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-actions{display:flex;align-items:center;margin-right:8px}
+.cp-actions .chrome-button{width:38px;height:30px;font-size:20px}
+.cp-actions .cp-search{margin-right:8px;width:220px}
+.cp-actions .nav-glyph ._svg-icon{width:20px;height:20px}
+.cp-spin{animation:cp-spin 1s linear infinite}
+@keyframes cp-spin{to{transform:rotate(360deg)}}
+.cp-msg{padding:40px 20px;opacity:.6;text-align:center;font-size:13px;line-height:1.6;white-space:pre-line}
+.cp-list{padding:8px 20px}
+.cp-row{display:grid;grid-template-columns:80px minmax(0,1fr) minmax(0,1fr) auto auto;gap:8px 16px;align-items:center;padding:8px 0;
+  border-radius:4px;border-bottom:1px solid color-mix(in srgb,currentColor 8%,transparent)}
+.cp-row:hover{background:color-mix(in srgb,currentColor 5%,transparent)}
+.cp-row img,.cp-row .cp-noart{width:64px;height:64px;margin-left:8px;border-radius:6px;object-fit:cover;display:block;cursor:pointer;
+  background:color-mix(in srgb,currentColor 12%,transparent)}
+.cp-row .cp-name{font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-row .cp-name:hover{text-decoration:underline}
+.cp-row .cp-cap{font-size:12px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-row .cp-num{font-size:12px;opacity:.7;min-width:70px;text-align:right;padding-right:12px;font-variant-numeric:tabular-nums}
 `;
 
 // ---------- helpers ----------
@@ -44,6 +56,14 @@ const PS = () => window.__PLUGINSYS__;
 const cacheGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
 const cacheSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const sortKey = (name) => (name || '').toLocaleLowerCase().replace(/^(the|a|an)\s+/, '');
+const artUrl = (a, size) => a?.url ? a.url.replace('{w}', size).replace('{h}', size).replace('{f}', 'jpg').replace('{c}', 'bb') : null;
+// Render a Vue vnode built from Cider's own components into one of our elements.
+const h = (...a) => PS().App.vue.h(...a);
+const comp = (name) => PS().App.Components[name];
+function renderInto(elm, vnode) {
+  if (vnode) vnode.appContext = app().app._context;
+  PS().App.vue.render(vnode, elm);
+}
 const notify = (subtitle, type = 'info') => { try { PS().Notifications.notify({ title: 'Compilations', subtitle, type }); } catch {} };
 
 // Settings live in Cider's own config under plugins.<identifier>.
@@ -187,39 +207,33 @@ function visibleItems() {
 }
 
 // ---------- page ----------
-const SORTS = { title: 'Title', year: 'Year', added: 'Date added' };
+const SORTS = [['title', 'Name', 'textAa'], ['added', 'Date Added', 'history'], ['year', 'Release Date', 'clockStack']];
 
 class CompilationsPage extends HTMLElement {
   connectedCallback() {
-    if (this.built) { state.pages.add(this); this.refresh(); return; }
+    state.pages.add(this);
+    if (this.built) { this.refresh(); return; }
     this.built = true;
-    const wrap = el('div', 'page-margin-padding');
+    this.searchOpen = !!state.filter;
+    // same skeleton as Cider's Albums page: toolbar, then the grid in a .rich-container
+    const wrap = el('div', 'albums-page');
     const bar = el('div', 'cp-toolbar');
     // Cider takes the tab title from the first h3 inside a .library-toolbar
-    const titleBox = el('div', 'library-toolbar'); titleBox.style.cssText = 'flex:1;min-width:0;background:none;padding:0';
+    const titleBox = el('div', 'library-toolbar cp-titlebox');
     titleBox.appendChild(el('h3', 'cp-title', 'Compilations'));
     this.sub = el('div', 'cp-sub');
-    this.filter = el('input'); this.filter.type = 'search'; this.filter.placeholder = 'Filter'; this.filter.value = state.filter;
-    this.filter.addEventListener('input', () => { state.filter = this.filter.value; refreshPages(this); this.renderGrid(); });
-    this.filter.addEventListener('keydown', (e) => e.stopPropagation());
-    this.sortBtn = el('button', 'cp-btn');
-    this.sortBtn.addEventListener('click', () => {
-      const keys = Object.keys(SORTS);
-      setSetting('sort', keys[(keys.indexOf(getSetting('sort')) + 1) % keys.length]); refreshPages();
-    });
-    this.dirBtn = el('button', 'cp-btn');
-    this.dirBtn.addEventListener('click', () => { setSetting('sortDir', getSetting('sortDir') === 'asc' ? 'desc' : 'asc'); refreshPages(); });
-    this.scanBtn = el('button', 'cp-btn', 'Rescan');
-    this.scanBtn.title = 'Scan the library again for compilations';
-    this.scanBtn.addEventListener('click', () => startScan());
-    bar.append(titleBox, this.sub, this.filter, this.sortBtn, this.dirBtn, this.scanBtn);
+    titleBox.appendChild(this.sub);
+    this.actions = el('div');
+    bar.append(titleBox, this.actions);
     this.msg = el('div', 'cp-msg');
     const rich = el('div', 'rich-container');
     this.host = el('div');
     rich.appendChild(this.host);
-    wrap.append(bar, this.msg, rich);
+    this.list = el('div', 'cp-list');
+    this.list.addEventListener('click', (e) => this.onListClick(e));
+    this.list.addEventListener('contextmenu', (e) => this.onListMenu(e));
+    wrap.append(bar, this.msg, rich, this.list);
     this.appendChild(wrap);
-    state.pages.add(this);
     this.refresh();
     if (!state.scan || Date.now() - state.scan.ts > CACHE_MAX_AGE) startScan();
     else loadItems().then(() => this.refresh());
@@ -229,37 +243,139 @@ class CompilationsPage extends HTMLElement {
     state.pages.delete(this);
   }
 
-  refresh() {
-    const sort = getSetting('sort'), desc = getSetting('sortDir') === 'desc';
-    this.sortBtn.textContent = 'Sort: ' + SORTS[sort];
-    this.dirBtn.textContent = desc ? '↓' : '↑';
-    this.dirBtn.title = sort === 'title' ? (desc ? 'Z to A' : 'A to Z') : (desc ? 'Newest first' : 'Oldest first');
-    this.scanBtn.disabled = !!state.scanning;
-    if (this.filter.value !== state.filter) this.filter.value = state.filter;
-    this.renderGrid();
+  // The toolbar buttons are Cider's own ChromeButton, icons and search field, as on the Albums page.
+  buildToolbar() {
+    const Btn = comp('ChromeButton'), QIcon = comp('QIcon'), NIcon = comp('NIcon'), SVGIcon = comp('SVGIcon'), CInput = comp('CInput');
+    const view = getSetting('view');
+    const kids = [];
+    if (this.searchOpen) {
+      kids.push(h('div', { class: 'cp-search', onKeydown: (e) => { e.stopPropagation(); if (e.key === 'Escape') this.toggleSearch(); } },
+        h(CInput, {
+          type: 'search', placeholder: 'Search', autofocus: true, modelValue: state.filter,
+          'onUpdate:modelValue': (v) => { state.filter = v ?? ''; refreshPages(); },
+        })));
+    }
+    kids.push(
+      h(Btn, { title: 'View', class: 'sort-by-btn', onClick: (e) => this.viewMenu(e) },
+        { default: () => h(QIcon, { name: view === 'list' ? 'ion-ios-list' : 'ion-md-grid' }) }),
+      h(Btn, { title: 'Sort', class: 'sort-by-btn', onClick: (e) => this.sortMenu(e) },
+        { default: () => h('div', { class: 'nav-glyph' }, h(SVGIcon, { icon: '/cider-assets/cider-icons/sort-order.svg', size: 20 })) }),
+      h(Btn, { title: state.scanning ? state.progress : 'Rescan library', onClick: () => startScan() },
+        { default: () => h(NIcon, { name: 'refresh', class: state.scanning ? 'cp-spin' : '' }) }),
+      h(Btn, { title: 'Search', active: this.searchOpen, onClick: () => this.toggleSearch() },
+        { default: () => h(QIcon, { name: 'ion-ios-search' }) }),
+    );
+    return h('div', { class: 'cp-actions' }, kids);
   }
 
-  renderGrid() {
+  toggleSearch() {
+    this.searchOpen = !this.searchOpen;
+    if (!this.searchOpen && state.filter) { state.filter = ''; refreshPages(); } else this.refresh();
+    if (this.searchOpen) setTimeout(() => this.querySelector('.cp-search input')?.focus(), 50);
+  }
+
+  viewMenu(e) {
+    const CM = PS().ContextMenu, view = getSetting('view');
+    const set = (v) => { setSetting('view', v); refreshPages(); };
+    new CM.Menu([
+      CM.toggleItem('Grid', view === 'grid', () => set('grid'), { icon: 'gridView' }),
+      CM.toggleItem('List', view === 'list', () => set('list'), { icon: 'listView' }),
+    ]).show(e);
+  }
+
+  sortMenu(e) {
+    const CM = PS().ContextMenu, sort = getSetting('sort'), dir = getSetting('sortDir');
+    const set = (k, v) => { setSetting(k, v); refreshPages(); };
+    new CM.Menu([
+      ...SORTS.map(([key, label, icon]) => CM.toggleItem(label, sort === key, () => set('sort', key), { icon })),
+      CM.menuSeperator(),
+      CM.toggleItem('Ascending', dir === 'asc', () => set('sortDir', 'asc'), { icon: 'arrowUp' }),
+      CM.toggleItem('Descending', dir === 'desc', () => set('sortDir', 'desc'), { icon: 'arrowDown' }),
+    ]).show(e);
+  }
+
+  refresh() {
+    // One small wrapper component, so Cider's components inside it get the app's context; `tick` forces a re-render.
+    this.Toolbar ??= { props: ['tick'], render: () => this.buildToolbar() };
+    renderInto(this.actions, h(this.Toolbar, { tick: (this.tick = (this.tick ?? 0) + 1) }));
+    this.renderItems();
+  }
+
+  renderItems() {
     const items = visibleItems();
     const total = compilationIds().length;
-    this.sub.textContent = state.scanning ? state.progress : `${total} compilation${total === 1 ? '' : 's'}`;
+    const view = getSetting('view');
+    this.sub.textContent = state.scanning ? state.progress : `${total} album${total === 1 ? '' : 's'}`;
     let msg = '';
     if (!items.length) {
       if (state.scanning) msg = state.progress + '\nThe first scan reads every song in your library and can take a minute.';
-      else if (!state.scan) msg = 'The library could not be scanned. Try Rescan.';
-      else if (state.filter.trim() && total) msg = 'No compilation matches the filter.';
+      else if (!state.scan) msg = 'The library could not be scanned. Use the refresh button to try again.';
+      else if (state.filter.trim() && total) msg = 'No compilation matches the search.';
       else if (total && !state.items.size) msg = 'Loading…';
       else msg = 'No compilations found.\nAn album counts as a compilation when its tracks are by at least three different artists.\nYou can add one by hand: right-click an album → Plugins → Compilations.';
     }
-    this.msg.textContent = msg; this.msg.style.whiteSpace = 'pre-line'; this.msg.style.display = msg ? '' : 'none';
-    const key = items.map((a) => a.id + (a.attributes.artwork?.url ?? '')).join(',');
-    if (key === this.gridKey) return; // nothing changed: leave Cider's grid alone
-    this.gridKey = key;
+    this.msg.textContent = msg; this.msg.style.display = msg ? '' : 'none';
+    const key = view + '|' + items.map((a) => a.id + (a.attributes.artwork?.url ?? '')).join(',');
+    if (key === this.itemsKey) return; // nothing changed: leave the rendered albums alone
+    this.itemsKey = key;
+    this.shown = items;
     this.mount?.unmount?.();
     this.mount = null;
-    if (items.length) this.mount = PS().App.RenderComponent({ component: 'RichAlbumGrid', props: { items }, element: this.host });
+    this.list.textContent = '';
+    this.list.style.display = view === 'list' && items.length ? '' : 'none';
+    if (!items.length) return;
+    if (view === 'list') this.renderList(items);
+    else this.mount = PS().App.RenderComponent({ component: 'RichAlbumGrid', props: { items }, element: this.host });
+  }
+
+  renderList(items) {
+    const frag = document.createDocumentFragment();
+    for (const a of items) {
+      const at = a.attributes ?? {};
+      const row = el('div', 'cp-row'); row.dataset.id = a.id;
+      const src = artUrl(at.artwork, 128);
+      let img;
+      if (src) { img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = src; } else img = el('div', 'cp-noart');
+      img.dataset.open = '';
+      const name = el('div', 'cp-name', at.name ?? ''); name.dataset.open = ''; name.title = at.name ?? '';
+      const year = (at.releaseDate || '').slice(0, 4);
+      const added = at.dateAdded ? new Date(at.dateAdded).toLocaleDateString() : '';
+      row.append(img, name, el('div', 'cp-cap', at.artistName + (year ? ' · ' + year : '')),
+        el('div', 'cp-cap', added), el('div', 'cp-num', at.trackCount ? `${at.trackCount} songs` : ''));
+      frag.appendChild(row);
+    }
+    this.list.appendChild(frag);
+  }
+
+  onListClick(e) {
+    const id = e.target.closest('[data-open]')?.closest('.cp-row')?.dataset.id;
+    if (id) app().pluginRouter.push(`/am/container/library-album/${id}`, e.ctrlKey || e.metaKey ? { openInNewTab: true } : undefined);
+  }
+
+  // Cider's media-item menu isn't exposed to plugins, but its list row opens it on right-click:
+  // mount one hidden row for the album and forward the event to it.
+  async onListMenu(e) {
+    const id = e.target.closest('.cp-row')?.dataset.id;
+    const item = this.shown?.find((a) => a.id === id);
+    if (!item) return;
+    e.preventDefault(); e.stopPropagation();
+    try {
+      menuMount?.unmount?.(); menuHost?.remove();
+      menuHost = el('div');
+      menuHost.style.cssText = 'position:fixed;left:-10000px;top:0;width:600px;visibility:hidden;pointer-events:none';
+      document.body.appendChild(menuHost);
+      const provider = new (PS().MK.ListItemProviderLogic)();
+      provider.fetchAttributes = false; provider.items = [item];
+      menuMount = PS().App.RenderComponent({ component: 'ListItem', props: { item, provider, index: '0', exclude: [] }, element: menuHost });
+      await new Promise((r) => setTimeout(r, 0));
+      menuHost.firstElementChild?.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, view: window, button: 2, buttons: 2,
+        clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY,
+      }));
+    } catch (err) { console.error('[compilations] context menu failed', err); }
   }
 }
+let menuHost = null, menuMount = null;
 
 function refreshPages(except) {
   for (const p of state.pages) if (p !== except) { try { p.refresh(); } catch (err) { console.error('[compilations] refresh failed', err); } }
@@ -343,7 +459,7 @@ export default {
   identifier: ID,
   name: 'Compilations',
   description: 'Adds a Compilations page to the library sidebar: every album made up of tracks by many different artists, shown like the Albums page.',
-  version: '1.0.0',
+  version: '1.1.0',
   author: 'Fabian Hartmann',
   repo: 'https://github.com/yesnocancel/cider-compilations',
   pluginKitVersion: '4',
