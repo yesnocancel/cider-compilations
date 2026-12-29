@@ -210,6 +210,39 @@ function visibleItems() {
     });
 }
 
+// ---------- album page cover ----------
+// Cider's album page loads the album itself, wrong cover included, and takes its header, background colours and
+// tab icon from that answer. Correct the cover in the answer, so all of them agree with our page.
+const ALBUM_REQUEST = /^https:\/\/[^/]+\.apple\.com\/v1\/me\/library\/albums\/([^/?#]+)(?:[?#]|$)/;
+
+async function withRightCover(id, res) {
+  if (!res.ok) return res;
+  try {
+    const art = state.scan?.albums?.[id]?.art; // undefined: the album's own cover is fine
+    if (art === undefined || !compilationIds().includes(id)) return res;
+    const body = await res.clone().json();
+    const album = body?.data?.find((a) => a.id === id);
+    if (!album?.attributes) return res;
+    if (art) album.attributes.artwork = { ...art }; else delete album.attributes.artwork;
+    const headers = new Headers(res.headers);
+    headers.delete('content-encoding'); headers.delete('content-length'); // they describe the original body
+    return new Response(JSON.stringify(body), { status: res.status, statusText: res.statusText, headers });
+  } catch (err) {
+    console.warn('[compilations] correcting the album cover failed', id, err);
+    return res;
+  }
+}
+
+function patchFetch() {
+  const original = window.fetch;
+  window.fetch = function (input, init) {
+    const result = original.apply(this, arguments);
+    const method = init?.method ?? input?.method ?? 'GET';
+    const id = method.toUpperCase() === 'GET' && String(input?.url ?? input).match(ALBUM_REQUEST)?.[1];
+    return id ? result.then((res) => withRightCover(id, res)) : result;
+  };
+}
+
 // ---------- page ----------
 const SORTS = [['title', 'Name', 'textAa'], ['added', 'Date Added', 'history'], ['year', 'Release Date', 'clockStack']];
 
@@ -525,6 +558,7 @@ async function toggleAlbum(item) {
 
 function setup() {
   try { localStorage.removeItem('compilations:scan'); } catch {} // cache format of an earlier version
+  patchFetch();
   const style = el('style'); style.textContent = CSS; document.head.appendChild(style);
   if (!customElements.get(ELEMENT)) customElements.define(ELEMENT, CompilationsPage);
   PS()?.Components?.MediaItemContextMenu?.addMenuItem?.({ label: 'Compilations: add or remove this album', onClick: toggleAlbum });
@@ -541,7 +575,7 @@ export default {
   identifier: ID,
   name: 'Compilations',
   description: 'Adds a Compilations page to the library sidebar: every album made up of tracks by many different artists, shown like the Albums page.',
-  version: '1.1.2',
+  version: '1.1.3',
   author: 'Fabian Hartmann',
   repo: 'https://github.com/yesnocancel/cider-compilations',
   pluginKitVersion: '4',

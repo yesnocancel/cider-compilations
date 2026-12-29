@@ -2,7 +2,7 @@ ce_prefix: compilations
 identifier: yesnocancel.compilations
 name: Compilations
 description: "Adds a Compilations page to the library sidebar: every album made up of tracks by many different artists, shown like the Albums page."
-version: 1.1.2
+version: 1.1.3
 author: Fabian Hartmann
 repo: https://github.com/yesnocancel/cider-compilations
 pluginKitVersion: "4"

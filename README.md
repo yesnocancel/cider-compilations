@@ -11,7 +11,7 @@ A [Cider](https://cider.sh) plugin that adds a **Compilations** page to the libr
 - Uses Cider's own album grid, so covers, hover play buttons, context menus and album pages work as on the Albums page.
 - Albums are labelled "Various Artists" instead of the first track's artist.
 - Shows each track's artist under its title when you open a compilation, on the album page and in the album grid's panel.
-- Fixes covers Apple gets wrong for these albums: when an album's cover is not on any of its tracks, the tracks' most common cover is used (or none, if the tracks have none).
+- Fixes covers Apple gets wrong for these albums: when an album's cover is not on any of its tracks, the tracks' most common cover is used (or none, if the tracks have none), on the Compilations page and on the album's own page.
 - The same toolbar buttons as Cider's Albums page: view (Grid or List), sort (Name, Date Added, Release Date; Ascending or Descending), refresh and search.
 - Add or remove any album by hand: right-click an album → Plugins → "Compilations: add or remove this album".
 
