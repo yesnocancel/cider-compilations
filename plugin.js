@@ -42,6 +42,10 @@ compilations-page{display:block}
 .cp-row .cp-name:hover{text-decoration:underline}
 .cp-row .cp-cap{font-size:12px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cp-row .cp-num{font-size:12px;opacity:.7;min-width:70px;text-align:right;padding-right:12px;font-variant-numeric:tabular-nums}
+.cp-track-artist{opacity:.7;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.artist-text ~ .cp-track-artist{display:none}
+.rich-album-grid-details .cp-track-artist{font-size:11px;line-height:14px}
+.rich-album-grid-details .ri-list-item:has(.cp-track-artist) .title-with-badges{line-height:17px}
 `;
 
 // ---------- helpers ----------
@@ -381,6 +385,84 @@ function refreshPages(except) {
   for (const p of state.pages) if (p !== except) { try { p.refresh(); } catch (err) { console.error('[compilations] refresh failed', err); } }
 }
 
+// ---------- track artists ----------
+// Cider's album page only names a track's artist when Apple flags the album as a compilation or links several
+// artists to the track, and the panel that opens inside the album grid never does. Add the line ourselves.
+const albumTracks = new Map(); // albumId -> its tracks once loaded, null while loading
+const trackArtists = new Map(); // song id (library and catalog) -> artist, for the albums above
+const observed = new WeakSet();
+
+function tracksOf(id) {
+  if (!albumTracks.has(id)) {
+    albumTracks.set(id, null);
+    loadTracks(id)
+      .then((list) => {
+        for (const t of list) for (const k of [t.id, t.attributes?.playParams?.catalogId]) if (k) trackArtists.set(k, t.attributes?.artistName);
+        albumTracks.set(id, list);
+        syncTrackArtists();
+      })
+      .catch((err) => {
+        console.warn('[compilations] loading tracks failed', id, err);
+        setTimeout(() => albumTracks.delete(id), 30000); // try again later
+      });
+  }
+  return albumTracks.get(id);
+}
+
+async function loadTracks(id) {
+  const list = [];
+  for (;;) {
+    const d = await api(`/v1/me/library/albums/${encodeURIComponent(id)}/tracks`, { limit: 100, offset: list.length });
+    list.push(...(d?.data ?? []));
+    if (!d?.next || !d.data?.length) return list;
+  }
+}
+
+function setTrackArtist(section, artist) {
+  if (!section) return;
+  let line = section.querySelector(':scope > .cp-track-artist');
+  if (!artist) { line?.remove(); return; }
+  if (!line) section.appendChild((line = el('div', 'cp-track-artist')));
+  if (line.textContent !== artist) { line.textContent = artist; line.title = artist; }
+}
+
+// Long albums reuse their rows while scrolling, so follow changes as they happen.
+function observe(root, sync) {
+  if (observed.has(root)) return;
+  observed.add(root);
+  new MutationObserver(sync).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-item-id'] });
+}
+
+function syncAlbumView(view) {
+  for (const row of view.querySelectorAll('[sfc-name="AlbumTrack"]')) {
+    setTrackArtist(row.querySelector('.title-section'), trackArtists.get(row.dataset.itemId));
+  }
+}
+
+// Rows in the grid's panel carry no ids: find the album by its title, then make sure the track titles agree.
+function syncGridPanel(panel, ids = new Set(compilationIds())) {
+  const rows = [...panel.querySelectorAll('.rag-tracks .ri-list-item')];
+  if (!rows.length) return;
+  const title = panel.querySelector('.item-title .title-text')?.getAttribute('title');
+  const names = rows.map((row) => row.querySelector('.title-text')?.textContent.trim());
+  const match = [...ids]
+    .filter((id) => state.items.get(id)?.attributes?.name === title)
+    .map(tracksOf)
+    .find((t) => t && names.every((n, i) => n === (t[i]?.attributes?.name ?? '').trim()));
+  rows.forEach((row, i) => setTrackArtist(row.querySelector('.title-with-badges')?.parentElement, match?.[i]?.attributes?.artistName));
+}
+
+function syncTrackArtists() {
+  const views = document.querySelectorAll('.album-view'), panels = document.querySelectorAll('.rich-album-grid-details');
+  if (!views.length && !panels.length) return;
+  const ids = new Set(compilationIds());
+  // The page's own header can carry the catalog album's id, so take the library album from the route.
+  const open = views.length && currentPath().match(/^\/am\/container\/library-album\/([^/]+)$/)?.[1];
+  if (open && ids.has(open)) tracksOf(open);
+  for (const v of views) { observe(v, () => syncAlbumView(v)); syncAlbumView(v); }
+  for (const p of panels) { observe(p, () => syncGridPanel(p)); syncGridPanel(p, ids); }
+}
+
 // ---------- sidebar entry ----------
 function currentPath() {
   try { return (app().PodRouter().currentPath || '').split('?')[0]; } catch { return ''; }
@@ -448,7 +530,7 @@ function setup() {
   PS()?.Components?.MediaItemContextMenu?.addMenuItem?.({ label: 'Compilations: add or remove this album', onClick: toggleAlbum });
   PS()?.Components?.MainMenu?.addMenuItem?.({ label: 'Compilations', onClick: () => app().pluginRouter.push(PAGE_PATH) });
   setInterval(() => {
-    try { syncSidebar(); syncTabTitles(); } catch (err) { console.error('[compilations] sync failed', err); }
+    try { syncSidebar(); syncTabTitles(); syncTrackArtists(); } catch (err) { console.error('[compilations] sync failed', err); }
   }, 400);
   window.__compilations = { state, startScan, compilationIds, visibleItems };
   console.log('[compilations] ready');
@@ -459,7 +541,7 @@ export default {
   identifier: ID,
   name: 'Compilations',
   description: 'Adds a Compilations page to the library sidebar: every album made up of tracks by many different artists, shown like the Albums page.',
-  version: '1.1.1',
+  version: '1.1.2',
   author: 'Fabian Hartmann',
   repo: 'https://github.com/yesnocancel/cider-compilations',
   pluginKitVersion: '4',
