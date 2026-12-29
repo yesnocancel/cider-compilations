@@ -90,6 +90,16 @@ const setSetting = (k, v) => {
 // Covers of uploaded music are served from signed links whose query string changes on every request.
 const artKey = (art) => art?.url?.split('?')[0];
 
+// The cover most of the given tracks have, or null when none has one.
+function commonCover(tracks) {
+  const arts = new Map();
+  for (const t of tracks ?? []) {
+    const art = t.attributes?.artwork;
+    if (art?.url) { const k = artKey(art), e = arts.get(k) ?? { n: 0, art }; e.n++; arts.set(k, e); }
+  }
+  return [...arts.values()].sort((x, y) => y.n - x.n)[0]?.art ?? null;
+}
+
 async function api(path, params) {
   const res = await app().v3(path, params);
   return res?.data ?? {};
@@ -99,6 +109,7 @@ async function api(path, params) {
 const state = {
   scan: cacheGet(CACHE_KEY, null), // { ts, albums: { [albumId]: { artists, tracks, topShare } } }
   items: new Map(), // albumId -> library-albums resource
+  covers: new Map(), // albumId -> cover from the album's own tracks, where the scan saw none (kept for this session only: such links expire)
   scanning: null, // promise while a scan runs
   progress: '',
   filter: '',
@@ -185,6 +196,11 @@ async function loadItems() {
       for (const a of d?.data ?? []) state.items.set(a.id, a);
     } catch (err) { console.warn('[compilations] loading albums failed', err); }
   }
+  // The song list the scan reads can lack the covers of uploaded tracks; the album's own track list has them.
+  for (const id of compilationIds()) {
+    if (state.scan?.albums?.[id]?.art !== null || state.covers.has(id)) continue;
+    try { state.covers.set(id, commonCover(await loadTracks(id))); } catch (err) { console.warn('[compilations] loading track covers failed', id, err); }
+  }
 }
 
 function visibleItems() {
@@ -204,7 +220,8 @@ function visibleItems() {
     // Apple files a compilation under its first track's artist; show what it really is.
     .map((a) => {
       const attributes = { ...a.attributes, artistName: 'Various Artists' };
-      const art = state.scan?.albums?.[a.id]?.art;
+      let art = state.scan?.albums?.[a.id]?.art;
+      if (art === null) art = state.covers.get(a.id) ?? null;
       if (art) attributes.artwork = art; else if (art === null) delete attributes.artwork;
       return { ...a, attributes };
     });
@@ -218,11 +235,12 @@ const ALBUM_REQUEST = /^https:\/\/[^/]+\.apple\.com\/v1\/me\/library\/albums\/([
 async function withRightCover(id, res) {
   if (!res.ok) return res;
   try {
-    const art = state.scan?.albums?.[id]?.art; // undefined: the album's own cover is fine
+    let art = state.scan?.albums?.[id]?.art; // undefined: the album's own cover is fine
     if (art === undefined || !compilationIds().includes(id)) return res;
     const body = await res.clone().json();
     const album = body?.data?.find((a) => a.id === id);
     if (!album?.attributes) return res;
+    art ??= commonCover(album.relationships?.tracks?.data); // the scan saw no track covers, but this answer may have them
     if (art) album.attributes.artwork = { ...art }; else delete album.attributes.artwork;
     const headers = new Headers(res.headers);
     headers.delete('content-encoding'); headers.delete('content-length'); // they describe the original body
@@ -575,7 +593,7 @@ export default {
   identifier: ID,
   name: 'Compilations',
   description: 'Adds a Compilations page to the library sidebar: every album made up of tracks by many different artists, shown like the Albums page.',
-  version: '1.1.3',
+  version: '1.1.4',
   author: 'Fabian Hartmann',
   repo: 'https://github.com/yesnocancel/cider-compilations',
   pluginKitVersion: '4',
