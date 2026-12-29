@@ -18,8 +18,11 @@ A [Cider](https://cider.sh) plugin that adds a **Compilations** page to the libr
 
 From the Cider Marketplace (once listed), or manually:
 
-1. Download `plugin.js` and `plugin.yml` into a folder named `yesnocancel.compilations` inside Cider's `plugins` directory
-   (Linux: `~/.config/sh.cider.genten/plugins/`).
+1. Download `plugin.js` and `plugin.yml` into a folder named `yesnocancel.compilations` inside Cider's `plugins` directory:
+   - macOS: `~/Library/Application Support/cider/plugins/`
+   - Linux: `~/.config/cider/plugins/`
+
+   Cider 4.0 used `sh.cider.genten` in place of `cider` in these paths.
 2. In Cider, open Settings → Extensions → Plugins and enable **Compilations**.
 3. Click **Compilations** in the sidebar.
 

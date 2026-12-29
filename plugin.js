@@ -227,8 +227,8 @@ class CompilationsPage extends HTMLElement {
     bar.append(titleBox, this.actions);
     this.msg = el('div', 'cp-msg');
     const rich = el('div', 'rich-container');
-    this.host = el('div');
-    rich.appendChild(this.host);
+    this.gridHost = el('div');
+    rich.appendChild(this.gridHost);
     this.list = el('div', 'cp-list');
     this.list.addEventListener('click', (e) => this.onListClick(e));
     this.list.addEventListener('contextmenu', (e) => this.onListMenu(e));
@@ -325,7 +325,7 @@ class CompilationsPage extends HTMLElement {
     this.list.style.display = view === 'list' && items.length ? '' : 'none';
     if (!items.length) return;
     if (view === 'list') this.renderList(items);
-    else this.mount = PS().App.RenderComponent({ component: 'RichAlbumGrid', props: { items }, element: this.host });
+    else this.mount = PS().App.RenderComponent({ component: 'RichAlbumGrid', props: { items }, element: this.gridHost });
   }
 
   renderList(items) {
@@ -459,7 +459,7 @@ export default {
   identifier: ID,
   name: 'Compilations',
   description: 'Adds a Compilations page to the library sidebar: every album made up of tracks by many different artists, shown like the Albums page.',
-  version: '1.1.0',
+  version: '1.1.1',
   author: 'Fabian Hartmann',
   repo: 'https://github.com/yesnocancel/cider-compilations',
   pluginKitVersion: '4',
