@@ -47,7 +47,7 @@ The first time you open the page, the plugin reads every song in your library on
 
 ## Limits
 
-- Developed and tested on Cider 4.0.40 for Linux. Other platforms are untested.
+- Developed on Cider 4.0.40 for Linux. Tested on 4.0.40 and 4.1 for Linux. Other platforms are untested.
 - Detection is a heuristic. Soundtracks dominated by one composer, or albums with only two artists, are not picked up; add those by hand.
 - Uploaded music often has no release year, so sorting by year falls back to title for those albums.
 - The sidebar entry is inserted next to Cider's Albums entry and relies on the sidebar's structure, so a Cider update can break it. The page stays reachable from the main menu under Plugins → Compilations.
